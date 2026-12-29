@@ -2,20 +2,22 @@
 
 Turn your Android tablet into a wireless drawing tablet for Mac. Hover the S Pen to aim, then draw on the tablet while looking at your Mac display.
 
-**[Download Slate for Android ↓](https://github.com/marcoazzurrini/drawing-tablet/releases/download/v0.2/Slate-0.2.apk)** · APK · 10.2 MB · Android 10 or later
+**[Download Slate for Android ↓](https://github.com/marcoazzurrini/drawing-tablet/releases/download/v0.3/Slate-0.3.apk)** · APK · 10.2 MB · Android 10 or later
 
-[Release notes and checksum](https://github.com/marcoazzurrini/drawing-tablet/releases/tag/v0.2) · [Mac setup](#set-up-the-mac) · [Bluetooth mode](#try-bluetooth-without-the-mac-app)
+[Release notes and checksum](https://github.com/marcoazzurrini/drawing-tablet/releases/tag/v0.3) · [Mac setup](#set-up-the-mac) · [Bluetooth mode](#try-bluetooth-without-the-mac-app)
 
 ## Install on Android
 
 1. Open this page on your tablet and tap **Download Slate for Android** above.
-2. Open **Slate-0.2.apk** from your browser's downloads or **My Files → Downloads**.
+2. Open **Slate-0.3.apk** from your browser's downloads or **My Files → Downloads**.
 3. If Android asks for permission, allow this browser or file manager to install unknown apps, return to the installer and tap **Install**. You can turn that permission off again afterward.
 4. Open **Slate** and turn the tablet to landscape.
 
+**Upgrading from 0.2?** Tap **Update** to keep your saved pairing. Your Mac companion can stay as it is.
+
 **Upgrading from 0.1?** Tap **Update** when Android asks. Rebuild and reopen the Mac companion too, then pair once with the QR code.
 
-**Preview build.** Version 0.2 is debug-signed. The apps build and the local protocol test passes. Physical S Pen behavior, latency, Bluetooth and pressure recognition in drawing apps still need device testing.
+**Preview build.** Version 0.3 is debug-signed. The apps build and the local protocol test passes. Physical S Pen behavior, latency, Bluetooth and pressure recognition in drawing apps still need device testing.
 
 ## Set up the Mac
 
@@ -38,6 +40,8 @@ If macOS shows Slate enabled but pointer access still fails after an update, rem
 2. On the Mac, choose **Slate → Pair tablet**. Allow Accessibility and local network access if prompted. If you had to open Settings, return to **Pair tablet** afterward.
 3. On Android, tap **Scan Mac QR code**, allow camera access and point it at the code on the Mac. The pairing window closes when connected. Hover to aim and draw inside the outline.
 4. Next time, choose **Enable input** if Slate is paused, then tap **Connect to my Mac**. Slate looks up the paired Mac with Bonjour and can also try its saved address.
+
+**Drawing fullscreen.** The four corner marks frame the 16:9 active area. Use the dot grid and center cross to orient your pen. Swipe inward from the bottom edge to reveal Android navigation temporarily. Use Back to disconnect.
 
 **Troubleshooting.** If the code expires, choose **Pair tablet** again. If reconnecting fails, press Back, check that both devices can communicate on the local network and choose **Pair again**. Guest networks may block connections. Slate uses UDP port 47321. Press Back to disconnect or choose **Pause input** on the Mac. Sleep and display changes pause input.
 

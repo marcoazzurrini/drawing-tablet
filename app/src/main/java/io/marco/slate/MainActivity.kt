@@ -10,6 +10,12 @@ import java.util.Base64
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.os.*
 import android.view.*
 import android.widget.*
@@ -18,80 +24,120 @@ class MainActivity : Activity() {
     private var link: Link? = null
     private var generation = 0
     private val prefs by lazy { getSharedPreferences("pair", MODE_PRIVATE) }
-    private val mint = Color.rgb(99, 229, 193)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun label(value: String, size: Float) = TextView(this).apply {
+    private fun label(value: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
         text = value
         textSize = size
-        setTextColor(Color.WHITE)
-        setPadding(0, dp(6), 0, dp(6))
+        setTextColor(color)
+        setLineSpacing(0f, 1.12f)
+        if (size >= 22) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun action(title: String, primary: Boolean, click: () -> Unit) = Button(this).apply {
+        text = title
+        isAllCaps = false
+        letterSpacing = 0f
+        textSize = 16f
+        minHeight = dp(54)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        setTextColor(if (primary) ink else Color.WHITE)
+        stateListAnimator = null
+        background = RippleDrawable(ColorStateList.valueOf(0x33000000), GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(if (primary) mint else Color.rgb(38, 44, 51))
+        }, null)
+        setOnClickListener { click() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.setOnApplyWindowInsetsListener { view, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            }
-            view.onApplyWindowInsets(insets)
-        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setup()
+    }
+
+    private fun fullscreen(enabled: Boolean) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (enabled) bars.hide(WindowInsetsCompat.Type.systemBars())
+        else bars.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && link != null) fullscreen(true)
     }
 
     private fun setup() {
         generation++
         link?.close()
         link = null
+        fullscreen(false)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(28), dp(24), dp(28))
-        }
-        column.addView(label("Slate", 36f).apply { setTextColor(mint) })
         val saved = prefs.getString("pairedKey", null)
         val address = prefs.getString("pairedHost", null)
         val paired = saved != null && address != null
-        column.addView(label(if (paired) "Your Mac is paired" else "Pair your Mac", 23f))
-        val hint = label(if (paired) "On your Mac, choose Slate → Enable input."
-            else "On the same Wi-Fi, open Slate in the Mac menu bar and choose Pair tablet. Scan the code here.", 16f)
-        column.addView(hint)
+        val wide = resources.configuration.screenWidthDp >= 880
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        fun row(view: View, gap: Int) {
+            column.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(gap) })
+        }
+        row(label("Slate", 22f, mint).apply {
+            val icon = getDrawable(R.drawable.slate)
+            icon?.setBounds(0, 0, dp(32), dp(32))
+            setCompoundDrawables(icon, null, null, null)
+            compoundDrawablePadding = dp(6)
+            gravity = Gravity.CENTER_VERTICAL
+        }, 0)
+        row(label(if (paired) "Ready to draw" else "Pair your Mac", 36f), 28)
+        val hint = label(if (paired) "Choose Slate → Enable input on your Mac, then connect here."
+            else "On your Mac, choose Slate → Pair tablet in the menu bar. Scan the code with this tablet over the same Wi-Fi.", 17f, muted)
+        row(hint, 10)
         if (saved != null && address != null) {
-            val connect = Button(this).apply {
-                text = "Connect to my Mac"
-                setTextColor(Color.BLACK)
-                setBackgroundColor(mint)
-                setOnClickListener { wifi(address, saved) }
-            }
-            column.addView(connect)
+            val connect = action("Connect to my Mac", true) { wifi(address, saved) }
+            row(connect, 28)
             discover(saved) { ip ->
-                hint.text = "Mac found on this network"
+                hint.text = "Your Mac is available on this network."
                 connect.setOnClickListener { wifi(ip, saved) }
             }
         }
-        column.addView(Button(this).apply {
-            text = if (paired) "Pair again" else "Scan Mac QR code"
-            if (!paired) {
-                setTextColor(Color.BLACK)
-                setBackgroundColor(mint)
+        row(action(if (paired) "Pair again" else "Scan Mac QR code", !paired) {
+            IntentIntegrator(this)
+                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Point the camera at the code in Slate on your Mac")
+                .setBeepEnabled(false).setOrientationLocked(false).initiateScan()
+        }, if (paired) 12 else 28)
+        row(action("Use Bluetooth", false) { bluetooth() }, 12)
+        row(label("Bluetooth is experimental. Pair your Mac in Android settings first.", 14f, muted), 12)
+
+        val content = LinearLayout(this).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(20), dp(12), dp(20))
+            if (wide) {
+                addView(TabletIllustration(context), LinearLayout.LayoutParams(0, dp(360), 1.2f))
+                addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+            } else {
+                if (resources.configuration.screenHeightDp > 720)
+                    addView(TabletIllustration(context), -1, dp(196))
+                addView(column, -1, -2)
             }
-            setOnClickListener {
-                IntentIntegrator(this@MainActivity)
-                    .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                    .setPrompt("Point the camera at the code in Slate on your Mac")
-                    .setBeepEnabled(false).setOrientationLocked(false).initiateScan()
-            }
-        })
-        column.addView(Button(this).apply {
-            text = "Bluetooth tablet · experimental"
-            setOnClickListener { bluetooth() }
-        })
-        column.addView(label("For Bluetooth, pair the Mac in Android settings first. Use Back to disconnect.", 14f))
-        val scroll = ScrollView(this).apply { addView(column) }
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+        }
         setContentView(FrameLayout(this).apply {
-            setBackgroundColor(Color.rgb(14, 23, 26))
-            addView(scroll, FrameLayout.LayoutParams(minOf(dp(500), resources.displayMetrics.widthPixels),
-                -2, Gravity.CENTER))
+            setBackgroundColor(ink)
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+            addView(scroll, FrameLayout.LayoutParams(minOf(dp(if (wide) 1060 else 510),
+                resources.displayMetrics.widthPixels), -1, Gravity.CENTER))
         })
     }
 
@@ -190,6 +236,7 @@ class MainActivity : Activity() {
             } }
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             setContentView(pad)
+            fullscreen(true)
         } catch (_: Exception) { message("Check Wi-Fi and choose Pair tablet again") }
     }
 
@@ -210,26 +257,38 @@ class MainActivity : Activity() {
         var pen = -1
         var last = Point()
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            val scale = minOf(w / 16f, (h - dp(48)) / 9f)
+            val scale = minOf((w - dp(16)) / 16f, (h - dp(72)) / 9f).coerceAtLeast(1f)
             area.set(w/2f - 8*scale, h/2f - 4.5f*scale, w/2f + 8*scale, h/2f + 4.5f*scale)
         }
         override fun onDraw(canvas: Canvas) {
-            canvas.drawColor(Color.BLACK)
-            paint.color = Color.rgb(41, 79, 74)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            canvas.drawRect(area, paint)
-            paint.style = Paint.Style.FILL
-            paint.textSize = dp(13).toFloat()
-            paint.color = mint
+            canvas.drawColor(ink)
+            val density = resources.displayMetrics.density
+            val connected = status == "Wi-Fi connected" || status == "Bluetooth connected"
             paint.textAlign = Paint.Align.CENTER
-            if (status.endsWith("connected") && !status.contains("disconnected")) {
-                canvas.drawText(status + "    /    Back to disconnect", width / 2f, height - dp(6).toFloat(), paint)
+            if (connected) {
+                canvas.drawingArea(area, paint, density, if (area.width() >= dp(900)) 48 else 32)
+                val center = (area.bottom + height) / 2f
+                paint.textSize = dp(13).toFloat()
+                paint.color = muted
+                val caption = "$status    ·    Back to disconnect"
+                canvas.drawText(caption, width / 2f, center - (paint.ascent() + paint.descent()) / 2, paint)
+                paint.color = mint
+                canvas.drawCircle((width - paint.measureText(caption)) / 2 - dp(12), center, density * 3, paint)
             } else {
-                paint.textSize = dp(18).toFloat()
-                canvas.drawText(status, width / 2f, height / 2f, paint)
-                paint.textSize = dp(14).toFloat()
-                canvas.drawText("Back to return to setup", width / 2f, height / 2f + dp(34), paint)
+                val text = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = dp(19).toFloat()
+                }
+                val layout = android.text.StaticLayout.Builder.obtain(status, 0, status.length,
+                    text, minOf(dp(390), width - dp(40)).coerceAtLeast(1))
+                    .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).build()
+                canvas.save()
+                canvas.translate((width - layout.width) / 2f, (height - layout.height) / 2f - dp(16))
+                layout.draw(canvas)
+                canvas.restore()
+                paint.color = muted
+                paint.textSize = dp(15).toFloat()
+                canvas.drawText("Use Back to return to setup", width / 2f, (height + layout.height) / 2f + dp(18), paint)
             }
         }
         fun emit(p: Point) { last = p; link?.send(p) }
