@@ -1,6 +1,12 @@
 package io.marco.slate
 
 import android.app.*
+import android.content.Intent
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import com.google.zxing.integration.android.IntentIntegrator
+import java.security.MessageDigest
+import java.util.Base64
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.graphics.*
@@ -42,31 +48,38 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(28), dp(24), dp(28))
         }
-        fun field(name: String, placeholder: String, password: Boolean = false) = EditText(this).apply {
-            hint = placeholder
-            setSingleLine()
-            inputType = if (password) 129 else 145
-            setText(prefs.getString(name, ""))
-            column.addView(this)
-        }
         column.addView(label("Slate", 36f).apply { setTextColor(mint) })
-        column.addView(label("Use your S Pen on the Mac", 18f))
-        val host = field("host", "Mac address shown in Slate")
-        val key = field("key", "Pairing key", true)
+        val saved = prefs.getString("pairedKey", null)
+        val address = prefs.getString("pairedHost", null)
+        val paired = saved != null && address != null
+        column.addView(label(if (paired) "Your Mac is paired" else "Pair your Mac", 23f))
+        val hint = label(if (paired) "On your Mac, choose Slate → Enable input."
+            else "On the same Wi-Fi, open Slate in the Mac menu bar and choose Pair tablet. Scan the code here.", 16f)
+        column.addView(hint)
+        if (saved != null && address != null) {
+            val connect = Button(this).apply {
+                text = "Connect to my Mac"
+                setTextColor(Color.BLACK)
+                setBackgroundColor(mint)
+                setOnClickListener { wifi(address, saved) }
+            }
+            column.addView(connect)
+            discover(saved) { ip ->
+                hint.text = "Mac found on this network"
+                connect.setOnClickListener { wifi(ip, saved) }
+            }
+        }
         column.addView(Button(this).apply {
-            text = "Connect over Wi-Fi"
-            setTextColor(Color.BLACK)
-            setBackgroundColor(mint)
+            text = if (paired) "Pair again" else "Scan Mac QR code"
+            if (!paired) {
+                setTextColor(Color.BLACK)
+                setBackgroundColor(mint)
+            }
             setOnClickListener {
-                val address = host.text.toString().trim()
-                val code = key.text.toString().trim()
-                if (address.isEmpty() || code.length != 22) {
-                    message("Enter the Mac address and 22-character pairing key")
-                } else {
-                    start { update -> WifiLink(this@MainActivity, address, code, update).also {
-                        prefs.edit().putString("host", address).putString("key", code).apply()
-                    } }
-                }
+                IntentIntegrator(this@MainActivity)
+                    .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                    .setPrompt("Point the camera at the code in Slate on your Mac")
+                    .setBeepEnabled(false).setOrientationLocked(false).initiateScan()
             }
         })
         column.addView(Button(this).apply {
@@ -80,6 +93,68 @@ class MainActivity : Activity() {
             addView(scroll, FrameLayout.LayoutParams(minOf(dp(500), resources.displayMetrics.widthPixels),
                 -2, Gravity.CENTER))
         })
+    }
+
+    private var discovery: NsdManager.DiscoveryListener? = null
+
+    private fun stopDiscovery() {
+        val listener = discovery ?: return
+        discovery = null
+        runCatching { getSystemService(NsdManager::class.java).stopServiceDiscovery(listener) }
+    }
+
+    private fun discover(code: String, found: (String) -> Unit) {
+        stopDiscovery()
+        val manager = getSystemService(NsdManager::class.java)
+        val digest = MessageDigest.getInstance("SHA-256").digest(Base64.getUrlDecoder().decode(code))
+        val name = "Slate-" + digest.take(6).joinToString("") { "%02x".format(it) }
+        val id = generation
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(type: String) {}
+            override fun onDiscoveryStopped(type: String) {}
+            override fun onStartDiscoveryFailed(type: String, error: Int) {}
+            override fun onStopDiscoveryFailed(type: String, error: Int) {}
+            override fun onServiceLost(service: NsdServiceInfo) {}
+            override fun onServiceFound(service: NsdServiceInfo) {
+                if (service.serviceName != name) return
+                runCatching {
+                    manager.resolveService(service, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(info: NsdServiceInfo, error: Int) {}
+                        override fun onServiceResolved(info: NsdServiceInfo) {
+                            val ip = info.host?.hostAddress ?: return
+                            runOnUiThread { if (id == generation && discovery != null) found(ip) }
+                        }
+                    })
+                }
+            }
+        }
+        discovery = listener
+        runCatching { manager.discoverServices("_slatepen._udp", NsdManager.PROTOCOL_DNS_SD, listener) }
+    }
+
+    private fun wifi(host: String, code: String) {
+        start { update -> WifiLink(this, host, code, update) {
+            prefs.edit().clear().putString("pairedHost", host).putString("pairedKey", code).apply()
+        } }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (result == null) { super.onActivityResult(requestCode, resultCode, data); return }
+        val text = result.contents ?: return
+        val fields = text.split(':')
+        if (fields.size != 4 || fields[0] != "slate" || fields[1] != "2" ||
+            !android.util.Patterns.IP_ADDRESS.matcher(fields[2]).matches() ||
+            !fields[3].matches(Regex("[A-Za-z0-9_-]{22}"))) {
+            message("Scan the QR code from Slate → Pair tablet on your Mac")
+            return
+        }
+        wifi(fields[2], fields[3])
+    }
+
+    override fun onDestroy() {
+        stopDiscovery()
+        super.onDestroy()
     }
 
     private fun message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
@@ -106,6 +181,7 @@ class MainActivity : Activity() {
     }
 
     private fun start(connect: ((String) -> Unit) -> Link) {
+        stopDiscovery()
         val id = ++generation
         val pad = Pad()
         try {
@@ -114,7 +190,7 @@ class MainActivity : Activity() {
             } }
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             setContentView(pad)
-        } catch (_: Exception) { message("Check the pairing details and wireless settings") }
+        } catch (_: Exception) { message("Check Wi-Fi and choose Pair tablet again") }
     }
 
     override fun onPause() {
@@ -147,7 +223,14 @@ class MainActivity : Activity() {
             paint.textSize = dp(13).toFloat()
             paint.color = mint
             paint.textAlign = Paint.Align.CENTER
-            canvas.drawText(status + "    /    Back to disconnect", width / 2f, height - dp(6).toFloat(), paint)
+            if (status.endsWith("connected") && !status.contains("disconnected")) {
+                canvas.drawText(status + "    /    Back to disconnect", width / 2f, height - dp(6).toFloat(), paint)
+            } else {
+                paint.textSize = dp(18).toFloat()
+                canvas.drawText(status, width / 2f, height / 2f, paint)
+                paint.textSize = dp(14).toFloat()
+                canvas.drawText("Back to return to setup", width / 2f, height / 2f + dp(34), paint)
+            }
         }
         fun emit(p: Point) { last = p; link?.send(p) }
         fun release() { pen = -1; emit(last.copy(state = 0, pressure = 0f, side = false)) }

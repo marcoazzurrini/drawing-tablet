@@ -10,8 +10,9 @@ cat > "$dest/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>io.marco.slate</string>
 <key>CFBundleName</key><string>Slate</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>LSUIElement</key><true/>
+<key>NSBonjourServices</key><array><string>_slatepen._udp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>Receive S Pen input from your paired tablet.</string>
 </dict></plist>
 PLIST

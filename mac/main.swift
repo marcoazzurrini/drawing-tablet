@@ -6,12 +6,34 @@ func randomBytes() -> Data {
     SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }
 }
 
-func pairingKey() -> Data {
-    let defaults = UserDefaults.standard
-    if let key = defaults.data(forKey: "pairing"), key.count == 16 { return key }
-    let key = randomBytes()
-    defaults.set(key, forKey: "pairing")
-    return key
+func localIPv4() -> String? {
+    var list: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&list) == 0 else { return nil }
+    defer { freeifaddrs(list) }
+    var cursor = list
+    while let entry = cursor?.pointee {
+        cursor = entry.ifa_next
+        guard String(cString: entry.ifa_name).hasPrefix("en"),
+              let addr = entry.ifa_addr, addr.pointee.sa_family == AF_INET else { continue }
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count),
+                       nil, 0, NI_NUMERICHOST) == 0 {
+            let ip = String(cString: host)
+            if !ip.hasPrefix("169.254.") { return ip }
+        }
+    }
+    return nil
+}
+
+func qrImage(_ payload: String) -> CGImage {
+    let filter = CIFilter(name: "CIQRCodeGenerator")!
+    filter.setValue(Data(payload.utf8), forKey: "inputMessage")
+    filter.setValue("M", forKey: "inputCorrectionLevel")
+    let code = filter.outputImage!
+    let padded = code.extent.insetBy(dx: -4, dy: -4)
+    let image = code.composited(over: CIImage(color: .white).cropped(to: padded))
+        .transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+    return CIContext().createCGImage(image, from: image.extent)!
 }
 
 func encoded(_ key: Data) -> String {
@@ -109,6 +131,10 @@ final class Receiver {
         let options = NWParameters.udp
         if pen.dryRun { options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: 47322) }
         let server = try NWListener(using: options, on: pen.dryRun ? .any : 47321)
+        if !pen.dryRun {
+            let id = key.withUnsafeBytes { SHA256.hash(data: Data($0)).prefix(6).map { String(format: "%02x", $0) }.joined() }
+            server.service = NWListener.Service(name: "Slate-" + id, type: "_slatepen._udp")
+        }
         listener = server
         server.stateUpdateHandler = { [weak self] state in
             guard let self, self.listener != nil else { return }
@@ -191,7 +217,11 @@ final class Receiver {
     }
 }
 
-final class Menu: NSObject, NSApplicationDelegate {
+final class Menu: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    var invitation: NSPanel?
+    var expiry: Timer?
+    var pending: Data?
+
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let status = NSMenuItem(title: "Paused", action: nil, keyEquivalent: "")
     let toggle = NSMenuItem(title: "Enable input", action: #selector(enable), keyEquivalent: "")
@@ -203,7 +233,7 @@ final class Menu: NSObject, NSApplicationDelegate {
         menu.addItem(status)
         menu.addItem(toggle)
         toggle.target = self
-        menu.addItem(withTitle: "Pairing details…", action: #selector(details), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Pair tablet…", action: #selector(details), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Forget tablet", action: #selector(forget), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Slate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -215,37 +245,100 @@ final class Menu: NSObject, NSApplicationDelegate {
     }
 
     @objc func details() {
-        let alert = NSAlert()
-        alert.messageText = "Pair over Wi-Fi"
-        alert.informativeText = "Use the same local network. Enter this Mac address and secret key in Slate on Android. Keep the key private."
-        let field = NSTextField(wrappingLabelWithString: Host.current().addresses.filter {
-            $0.contains(".") && !$0.contains(":") && !$0.hasPrefix("127.")
-        }.joined(separator: "   ") + "\n" + encoded(pairingKey()))
-        field.font = .monospacedSystemFont(ofSize: 16, weight: .medium)
-        field.frame = NSRect(x: 0, y: 0, width: 360, height: 65)
-        field.isSelectable = true
-        alert.accessoryView = field
+        if let invitation { invitation.makeKeyAndOrderFront(nil); return }
+        guard let address = localIPv4() else {
+            status.title = "Connect this Mac to Wi-Fi first"
+            return
+        }
+        guard allowed() else { return }
+        pause()
+        let key = randomBytes()
+        pending = key
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 440),
+                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        panel.title = "Pair tablet"
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        let title = NSTextField(labelWithString: "Scan with Slate on Android")
+        title.font = .systemFont(ofSize: 21, weight: .semibold)
+        title.alignment = .center
+        title.frame = NSRect(x: 10, y: 384, width: 380, height: 30)
+        let qr = qrImage("slate:2:" + address + ":" + encoded(key))
+        let image = NSImageView(frame: NSRect(x: 50, y: 70, width: 300, height: 300))
+        image.image = NSImage(cgImage: qr, size: image.frame.size)
+        let hint = NSTextField(wrappingLabelWithString: "Keep this code private. Scan within two minutes.\nClose this window to cancel.")
+        hint.alignment = .center
+        hint.frame = NSRect(x: 10, y: 12, width: 380, height: 43)
+        for view in [title, image, hint] { panel.contentView?.addSubview(view) }
+        invitation = panel
+        panel.center()
         NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        panel.makeKeyAndOrderFront(nil)
+        expiry = Timer.scheduledTimer(withTimeInterval: 120, repeats: false) { [weak self] _ in
+            self?.pause()
+            self?.status.title = "Code expired · choose Pair tablet again"
+        }
+        listen(key)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        invitation = nil
+        if pending != nil { pause() }
+    }
+
+    func dismissCode() {
+        pending = nil
+        expiry?.invalidate()
+        invitation?.close()
+        invitation = nil
+    }
+
+    func allowed() -> Bool {
+        if CGPreflightPostEventAccess() || CGRequestPostEventAccess() { return true }
+        status.title = "Allow Slate in Accessibility, then retry"
+        let alert = NSAlert()
+        alert.messageText = "Allow Slate to move the pointer"
+        alert.informativeText = "In System Settings → Privacy & Security → Accessibility, turn on Slate. Then choose Pair tablet or Enable input again."
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        }
+        return false
     }
 
     @objc func enable() {
         if receiver != nil { pause(); return }
-        guard CGPreflightPostEventAccess() || CGRequestPostEventAccess() else {
-            status.title = "Allow Slate in Accessibility, then retry"
-            return
+        guard let key = UserDefaults.standard.data(forKey: "pairedV2") else { details(); return }
+        if allowed() { listen(key) }
+    }
+
+    func listen(_ key: Data) {
+        let server = Receiver(key: key)
+        server.status = { [weak self, weak server] message in
+            guard let self, self.receiver === server else { return }
+            self.status.title = message
+            if message == "Connected", let key = self.pending {
+                UserDefaults.standard.set(key, forKey: "pairedV2")
+                UserDefaults.standard.removeObject(forKey: "pairing")
+                self.dismissCode()
+            } else if server?.listener == nil {
+                self.receiver = nil
+                self.dismissCode()
+                self.toggle.title = "Enable input"
+                self.item.button?.title = "Slate"
+            }
         }
-        let server = Receiver(key: pairingKey())
-        server.status = { [weak self] message in self?.status.title = message }
         do {
             try server.start()
             receiver = server
             toggle.title = "Pause input"
             item.button?.title = "Slate •"
-        } catch { status.title = error.localizedDescription }
+        } catch { dismissCode(); status.title = error.localizedDescription }
     }
 
     @objc func pause() {
+        dismissCode()
         receiver?.stop()
         receiver = nil
         toggle.title = "Enable input"
@@ -254,13 +347,18 @@ final class Menu: NSObject, NSApplicationDelegate {
 
     @objc func forget() {
         pause()
+        UserDefaults.standard.removeObject(forKey: "pairedV2")
         UserDefaults.standard.removeObject(forKey: "pairing")
         status.title = "Pairing reset"
     }
     func applicationWillTerminate(_ notification: Notification) { pause() }
 }
 
-if CommandLine.arguments.contains("--test-server") {
+if CommandLine.arguments.contains("--test-qr") {
+    let qr = qrImage("slate:2:192.0.2.1:AAAAAAAAAAAAAAAAAAAAAA")
+    let data = NSBitmapImageRep(cgImage: qr).representation(using: .png, properties: [:])!
+    try data.write(to: URL(fileURLWithPath: "build/test-qr.png"))
+} else if CommandLine.arguments.contains("--test-server") {
     let testKey = randomBytes()
     let server = Receiver(key: testKey, dryRun: true)
     server.status = { print($0); fflush(stdout) }

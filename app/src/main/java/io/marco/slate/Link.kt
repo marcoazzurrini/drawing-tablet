@@ -22,7 +22,7 @@ interface Link {
     fun close()
 }
 
-class WifiLink(context: Context, host: String, code: String, val status: (String) -> Unit) : Link {
+class WifiLink(context: Context, host: String, code: String, val status: (String) -> Unit, val paired: () -> Unit) : Link {
     private val worker = ScheduledThreadPoolExecutor(1)
     private val key = SecretKeySpec(Base64.getUrlDecoder().decode(code).also { require(it.size == 16) }, "AES")
     private val random = SecureRandom()
@@ -50,7 +50,9 @@ class WifiLink(context: Context, host: String, code: String, val status: (String
                     udp.connect(address, 47321)
                     udp.soTimeout = 700
                     val hello = ByteArray(16).also(random::nextBytes)
+                    var attempts = 0
                     while (!closed) {
+                        if (++attempts > 10) error("No response")
                         try {
                             udp.send(DatagramPacket(hello, hello.size))
                             val response = DatagramPacket(ByteArray(80), 80)
@@ -66,7 +68,7 @@ class WifiLink(context: Context, host: String, code: String, val status: (String
                         } catch (_: SocketTimeoutException) { status("Waiting for Mac · enable Slate") }
                     }
                     if (closed) return@execute
-                    status("Wi-Fi connected")
+                    status("Confirming connection…")
                     lastAck = SystemClock.elapsedRealtime()
                     udp.soTimeout = 500
                     // Blocking receives never delay the pen writer.
@@ -79,6 +81,10 @@ class WifiLink(context: Context, host: String, code: String, val status: (String
                                 if (packet.length == 8) {
                                     val n = ByteBuffer.wrap(packet.data).long
                                     if (n > ack && n <= seq) {
+                                        if (ack == 0L && !closed) {
+                                            paired()
+                                            status("Wi-Fi connected")
+                                        }
                                         ack = n
                                         lastAck = SystemClock.elapsedRealtime()
                                     }
@@ -106,7 +112,7 @@ class WifiLink(context: Context, host: String, code: String, val status: (String
                     transmit(Point())
                 }
             } catch (e: Exception) {
-                if (!closed) status("Disconnected · check Mac address and pairing key")
+                if (!closed) status("Check Wi-Fi and enable Slate on the Mac. Retry or pair again.")
             } finally {
                 closed = true
                 lock.release()

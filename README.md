@@ -2,18 +2,20 @@
 
 Turn your Android tablet into a wireless drawing tablet for Mac. Hover the S Pen to aim, then draw on the tablet while looking at your Mac display.
 
-**[Download Slate for Android ↓](https://github.com/marcoazzurrini/drawing-tablet/releases/download/v0.1/Slate-0.1.apk)** · APK · 2.6 MB · Android 10 or later
+**[Download Slate for Android ↓](https://github.com/marcoazzurrini/drawing-tablet/releases/download/v0.2/Slate-0.2.apk)** · APK · 10.2 MB · Android 10 or later
 
-[Release notes and checksum](https://github.com/marcoazzurrini/drawing-tablet/releases/tag/v0.1) · [Mac setup](#set-up-the-mac) · [Bluetooth mode](#try-bluetooth-without-the-mac-app)
+[Release notes and checksum](https://github.com/marcoazzurrini/drawing-tablet/releases/tag/v0.2) · [Mac setup](#set-up-the-mac) · [Bluetooth mode](#try-bluetooth-without-the-mac-app)
 
 ## Install on Android
 
 1. Open this page on your tablet and tap **Download Slate for Android** above.
-2. Open **Slate-0.1.apk** from your browser's downloads or **My Files → Downloads**.
+2. Open **Slate-0.2.apk** from your browser's downloads or **My Files → Downloads**.
 3. If Android asks for permission, allow this browser or file manager to install unknown apps, return to the installer and tap **Install**. You can turn that permission off again afterward.
 4. Open **Slate** and turn the tablet to landscape.
 
-**Preview build.** Version 0.1 is debug-signed. The apps build and the local protocol test passes. Physical S Pen behavior, latency, Bluetooth and pressure recognition in drawing apps still need device testing.
+**Upgrading from 0.1?** Tap **Update** when Android asks. Rebuild and reopen the Mac companion too, then pair once with the QR code.
+
+**Preview build.** Version 0.2 is debug-signed. The apps build and the local protocol test passes. Physical S Pen behavior, latency, Bluetooth and pressure recognition in drawing apps still need device testing.
 
 ## Set up the Mac
 
@@ -30,13 +32,14 @@ The Mac app is locally signed and may need permission again after a rebuild.
 
 ## Connect over Wi-Fi
 
-1. Put both devices on the same trusted local network. Use landscape orientation for the largest drawing surface.
-2. On the Mac, open **Slate → Pairing details** in the menu bar. Enter the Mac's local IPv4 address and the 22-character key in Slate on the tablet. If multiple addresses appear, use the one for the shared network.
-3. Choose **Enable input** on the Mac and allow Accessibility and local network access if prompted. Retry Enable after granting access. Allow incoming UDP on port 47321 on your private network if the firewall asks.
-4. Tap **Connect over Wi-Fi**. Hover to aim, then draw inside the outline. Fingers are ignored. The active area assumes a 16:9 main display.
-5. Press Back on Android to disconnect or choose **Pause input** on the Mac to stop listening. After sleep or a display change, enable input again. On connection loss, press Back and reconnect.
+1. Connect the tablet and Mac to the same trusted Wi-Fi network.
+2. On the Mac, choose **Slate → Pair tablet**. Allow Accessibility and local network access if prompted. If you had to open Settings, return to **Pair tablet** afterward.
+3. On Android, tap **Scan Mac QR code**, allow camera access and point it at the code on the Mac. The pairing window closes when connected. Hover to aim and draw inside the outline.
+4. Next time, choose **Enable input** if Slate is paused, then tap **Connect to my Mac**. Slate looks up the paired Mac with Bonjour and can also try its saved address.
 
-Treat the key like a password. Anyone with it and network access can control the pointer while Slate is enabled. Both apps save the key in local preferences. **Forget tablet** invalidates the key for all clients. Use a trusted network and never forward this port to the internet.
+**Troubleshooting.** If the code expires, choose **Pair tablet** again. If reconnecting fails, press Back, check that both devices can communicate on the local network and choose **Pair again**. Guest networks may block connections. Slate uses UDP port 47321. Press Back to disconnect or choose **Pause input** on the Mac. Sleep and display changes pause input.
+
+**Privacy.** Camera decoding runs locally. The QR contains a private pairing key. An unused invitation expires in two minutes or when closed. After pairing, that key remains valid until you choose **Forget tablet** or successfully pair a replacement. Keep the QR private and avoid screenshots. Both apps save the key in local preferences. Anyone with the key and network access can control the pointer while input is enabled.
 
 ## Try Bluetooth without the Mac app
 
