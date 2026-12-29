@@ -1,0 +1,23 @@
+name: Slate checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  wireless-input:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build both apps and test their wireless protocol
+        run: |
+          export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          ./tests/check.sh

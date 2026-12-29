@@ -42,6 +42,21 @@ internal fun Canvas.drawingArea(area: RectF, paint: Paint, unit: Float, columns:
 
 internal class TabletIllustration(context: Context) : View(context) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Path().apply {
+        moveTo(-130f, 36f)
+        cubicTo(-110f, 2f, -24f, -76f, 6f, -56f)
+        cubicTo(36f, -37f, -76f, 33f, -48f, 42f)
+        cubicTo(-26f, 49f, 21f, -19f, 53f, -12f)
+        cubicTo(75f, -8f, 47f, 29f, 91f, 19f)
+        cubicTo(42f, 38f, 64f, -24f, 28f, 4f)
+        cubicTo(10f, 17f, -46f, 79f, -63f, 48f)
+        cubicTo(-78f, 21f, 23f, -52f, -6f, -49f)
+        cubicTo(-34f, -45f, -97f, 1f, -130f, 36f)
+    }
+    private val tip = Path().apply {
+        moveTo(0f, 0f); lineTo(26f, -8f); lineTo(26f, 8f); close()
+    }
+    private val frame = RectF(-176f, -99f, 176f, 99f)
     override fun onDraw(canvas: Canvas) = with(canvas) {
         val scale = minOf(width / 480f, height / 340f)
         translate(width / 2f, height / 2f)
@@ -53,26 +68,14 @@ internal class TabletIllustration(context: Context) : View(context) {
         pen.color = Color.rgb(73, 82, 91)
         pen.strokeWidth = 1.2f
         drawRoundRect(-203f, -125f, 203f, 125f, 21f, 21f, pen)
-        drawingArea(RectF(-176f, -99f, 176f, 99f), pen, 0.84f, 16)
+        drawingArea(frame, pen, 0.84f, 16)
         pen.color = mint
         pen.style = Paint.Style.FILL
-        drawPath(Path().apply {
-            moveTo(-130f, 36f)
-            cubicTo(-110f, 2f, -24f, -76f, 6f, -56f)
-            cubicTo(36f, -37f, -76f, 33f, -48f, 42f)
-            cubicTo(-26f, 49f, 21f, -19f, 53f, -12f)
-            cubicTo(75f, -8f, 47f, 29f, 91f, 19f)
-            cubicTo(42f, 38f, 64f, -24f, 28f, 4f)
-            cubicTo(10f, 17f, -46f, 79f, -63f, 48f)
-            cubicTo(-78f, 21f, 23f, -52f, -6f, -49f)
-            cubicTo(-34f, -45f, -97f, 1f, -130f, 36f)
-        }, pen)
+        drawPath(stroke, pen)
         translate(91f, 19f)
         rotate(-51f)
         pen.color = Color.rgb(183, 193, 200)
-        drawPath(Path().apply {
-            moveTo(0f, 0f); lineTo(26f, -8f); lineTo(26f, 8f); close()
-        }, pen)
+        drawPath(tip, pen)
         pen.color = Color.rgb(230, 235, 239)
         drawRoundRect(23f, -8f, 201f, 8f, 4f, 4f, pen)
         pen.color = Color.rgb(139, 151, 164)

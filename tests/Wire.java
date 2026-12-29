@@ -21,7 +21,8 @@ class Wire {
         send(ByteBuffer.allocate(54).put(c.getIV()).put(c.doFinal(plain)).array());
     }
     public static void main(String[] args) throws Exception {
-        Process mac = new ProcessBuilder("build/Slate.app/Contents/MacOS/Slate", "--test-server")
+        Process mac = new ProcessBuilder(System.getenv().getOrDefault("SLATE_TEST_RECEIVER",
+            "build/Slate.app/Contents/MacOS/Slate"), "--test-server")
             .redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try {
             BufferedReader lines = mac.inputReader();
