@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pen input check</title>
+<style>
+body { max-width: 960px; margin: 6vh auto; padding: 0 20px; font: 17px/1.5 system-ui; color: #172f36; background: #f4f6f5 }
+h1 { margin-bottom: 0; font-size: 28px }
+button { float: right; padding: 8px 18px; font: inherit; background: #154d49; color: white; border: 0; border-radius: 8px }
+canvas { display: block; width: 100%; background: white; border-radius: 12px; box-shadow: 0 0 0 1px #ccd7d5; touch-action: none; cursor: crosshair }
+output { display: block; margin: 14px 0; font: 15px/1.6 ui-monospace, monospace }
+</style>
+<button id="clear">Clear</button>
+<h1>Pen input check</h1>
+<p>Hover, then draw from light to firm and lift. Look for <b>pen</b> and a changing pressure range. A mouse usually stays at 0.500 while pressed.</p>
+<canvas width="1920" height="960" aria-label="Drawing area"></canvas>
+<output id="live">Waiting for input</output>
+<output id="stroke">No strokes yet</output>
+<script>
+const pad = document.querySelector('canvas'), ctx = pad.getContext('2d')
+const live = document.querySelector('#live'), stroke = document.querySelector('#stroke')
+let active = null, last, low, high, count
+function sample(e) {
+  live.textContent = [e.pointerType, e.type, 'pressure ' + e.pressure.toFixed(3),
+    'buttons ' + e.buttons, 'tilt ' + e.tiltX + '°, ' + e.tiltY + '°'].join(' · ')
+  if (active !== e.pointerId || !(e.buttons & 1)) return
+  const box = pad.getBoundingClientRect()
+  const x = (e.clientX - box.left) * pad.width / box.width
+  const y = (e.clientY - box.top) * pad.height / box.height
+  low = Math.min(low, e.pressure)
+  high = Math.max(high, e.pressure)
+  ctx.strokeStyle = '#12655a'
+  ctx.lineWidth = 2 + 38 * e.pressure
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(...(last || [x, y]))
+  ctx.lineTo(x, y)
+  ctx.stroke()
+  last = [x, y]
+  stroke.textContent = e.pointerType + ' · contact range ' + low.toFixed(3) + ' – ' + high.toFixed(3) + ' · ' + (++count) + ' samples'
+}
+pad.onpointerdown = e => {
+  if (active !== null || e.button !== 0) return
+  active = e.pointerId
+  pad.setPointerCapture(active)
+  last = null
+  low = 1
+  high = count = 0
+  sample(e)
+}
+pad.onpointermove = e => {
+  const events = e.getCoalescedEvents?.()
+  if (events?.length) events.forEach(sample)
+  else sample(e)
+}
+pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = e => {
+  if (active !== e.pointerId) return
+  active = null
+  sample(e)
+  stroke.textContent += ' · ' + e.type
+}
+document.querySelector('#clear').onclick = () => {
+  ctx.clearRect(0, 0, pad.width, pad.height)
+  stroke.textContent = 'No strokes yet'
+}
+</script>
+</html>

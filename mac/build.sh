@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+dest=build/Slate.app/Contents
+mkdir -p "$dest/MacOS"
+cat > "$dest/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Slate</string>
+<key>CFBundleIdentifier</key><string>io.marco.slate</string>
+<key>CFBundleName</key><string>Slate</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSUIElement</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>Receive S Pen input from your paired tablet.</string>
+</dict></plist>
+PLIST
+swiftc -O mac/main.swift -o "$dest/MacOS/Slate"
+codesign --force --sign - build/Slate.app
