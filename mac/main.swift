@@ -221,6 +221,9 @@ final class Menu: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var invitation: NSPanel?
     var expiry: Timer?
     var pending: Data?
+    var permissionTimer: Timer?
+    var requestedAccess = false
+    var retry: (() -> Void)?
 
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let status = NSMenuItem(title: "Paused", action: nil, keyEquivalent: "")
@@ -238,6 +241,11 @@ final class Menu: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Slate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
+        if !CGPreflightPostEventAccess() {
+            status.title = AXIsProcessTrusted() ? "Pointer access pending" : "Accessibility required"
+        }
+        if CommandLine.arguments.contains("--resume-pair") { details() }
+        if CommandLine.arguments.contains("--resume-enable") { enable() }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(pause),
             name: NSWorkspace.willSleepNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pause),
@@ -250,7 +258,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSWindowDelegate {
             status.title = "Connect this Mac to Wi-Fi first"
             return
         }
-        guard allowed() else { return }
+        guard allowed(pair: true) else { return }
         pause()
         let key = randomBytes()
         pending = key
@@ -293,24 +301,82 @@ final class Menu: NSObject, NSApplicationDelegate, NSWindowDelegate {
         invitation = nil
     }
 
-    func allowed() -> Bool {
-        if CGPreflightPostEventAccess() || CGRequestPostEventAccess() { return true }
-        status.title = "Allow Slate in Accessibility, then retry"
+    func stopWaiting() {
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+        retry = nil
+        if receiver == nil { toggle.title = "Enable input" }
+    }
+
+    func allowed(pair: Bool) -> Bool {
+        stopWaiting()
+        if CGPreflightPostEventAccess() { return true }
+        if !requestedAccess && !AXIsProcessTrusted() {
+            requestedAccess = true
+            if CGRequestPostEventAccess() { return true }
+        }
+        if CGPreflightPostEventAccess() { return true }
+        let alreadyRestarted = CommandLine.arguments.contains { $0.hasPrefix("--resume-") }
+        let trusted = AXIsProcessTrusted() && !alreadyRestarted
         let alert = NSAlert()
-        alert.messageText = "Allow Slate to move the pointer"
-        alert.informativeText = "In System Settings → Privacy & Security → Accessibility, turn on Slate. Then choose Pair tablet or Enable input again."
-        alert.addButton(withTitle: "Open Settings")
+        alert.messageText = trusted ? "Restart Slate to refresh pointer access" : "Allow Slate to move the pointer"
+        alert.informativeText = trusted
+            ? "Accessibility is on, but macOS still reports that Slate cannot send pointer events. Restart Slate to retry."
+            : "In Privacy & Security → Accessibility, enable Slate. If already enabled, remove the old Slate entry with − and add the current app with +. Choose Show in Finder to locate it."
+        alert.addButton(withTitle: trusted ? "Restart Slate" : "Open Settings")
+        alert.addButton(withTitle: "Show in Finder")
         alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        NSApp.activate(ignoringOtherApps: true)
+        let answer = alert.runModal()
+        if answer == .alertSecondButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+            return false
+        }
+        guard answer == .alertFirstButtonReturn else { return false }
+        if trusted {
+            restart(pair: pair)
+            return false
+        }
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        status.title = "Waiting for Accessibility"
+        toggle.title = "Cancel permission check"
+        retry = { [weak self] in
+            if pair { self?.details() } else { self?.enable() }
+        }
+        let until = ProcessInfo.processInfo.systemUptime + 120
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if CGPreflightPostEventAccess() {
+                let action = self.retry
+                self.stopWaiting()
+                action?()
+            } else if !alreadyRestarted && AXIsProcessTrusted() {
+                self.stopWaiting()
+                self.restart(pair: pair)
+            } else if ProcessInfo.processInfo.systemUptime > until {
+                self.stopWaiting()
+                self.status.title = "Accessibility required"
+            }
         }
         return false
     }
 
+    func restart(pair: Bool) {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        config.arguments = [pair ? "--resume-pair" : "--resume-enable"]
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { app, _ in
+            DispatchQueue.main.async {
+                if app != nil { NSApp.terminate(nil) }
+                else { self.status.title = "Quit and reopen Slate" }
+            }
+        }
+    }
+
     @objc func enable() {
-        if receiver != nil { pause(); return }
+        if receiver != nil || permissionTimer != nil { pause(); return }
         guard let key = UserDefaults.standard.data(forKey: "pairedV2") else { details(); return }
-        if allowed() { listen(key) }
+        if allowed(pair: false) { listen(key) }
     }
 
     func listen(_ key: Data) {
@@ -338,6 +404,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func pause() {
+        stopWaiting()
         dismissCode()
         receiver?.stop()
         receiver = nil

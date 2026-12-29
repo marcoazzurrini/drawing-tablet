@@ -17,4 +17,15 @@ cat > "$dest/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 swiftc -O mac/main.swift -o "$dest/MacOS/Slate"
-codesign --force --sign - build/Slate.app
+# Keep the designated requirement stable across rebuilds when a development
+# certificate is available. Set SLATE_SIGN_IDENTITY to select one explicitly.
+identity=${SLATE_SIGN_IDENTITY:-}
+if [ -z "$identity" ]; then
+    identity=$(security find-identity -v -p codesigning | awk '/"Apple Development:/ {print $2; exit}')
+fi
+if [ -z "$identity" ]; then
+    echo "No Apple Development identity found. Ad hoc builds may need fresh Accessibility approval." >&2
+    identity=-
+fi
+codesign --force --sign "$identity" build/Slate.app
+codesign --verify --strict build/Slate.app

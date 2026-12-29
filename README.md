@@ -28,7 +28,9 @@ cd drawing-tablet
 open build/Slate.app
 ```
 
-The Mac app is locally signed and may need permission again after a rebuild.
+The build uses an available Apple Development certificate. To select a specific signing identity, set `SLATE_SIGN_IDENTITY` before building. Without a certificate the script falls back to ad hoc signing, which may require renewed Accessibility approval after updates.
+
+If macOS shows Slate enabled but pointer access still fails after an update, remove only the old Slate row in **System Settings → Privacy & Security → Accessibility**. Use **+** to add the current `build/Slate.app`, then enable it. Slate can reveal the correct copy with **Show in Finder**. Retry **Pair tablet** if it does not resume automatically.
 
 ## Connect over Wi-Fi
 
