@@ -1,20 +1,32 @@
 # Slate
 
-Use an Android stylus as an absolute pointing device for the main Mac display. Look at the monitor while drawing on a dim tablet. Slate sends pen input over the local network and renders no screen mirror.
+Turn your Android tablet into a wireless drawing tablet for Mac. Hover the S Pen to aim, then draw on the tablet while looking at your Mac display.
 
-**Early prototype.** Android and macOS builds and a loopback protocol test have passed. Physical S Pen behavior, Bluetooth support, latency, and pressure recognition in browsers and native editors still need device tests.
+**[Download Slate for Android ↓](https://github.com/marcoazzurrini/drawing-tablet/releases/download/v0.1/Slate-0.1.apk)** · APK · 2.6 MB · Android 10 or later
 
-## Build
+[Release notes and checksum](https://github.com/marcoazzurrini/drawing-tablet/releases/tag/v0.1) · [Mac setup](#set-up-the-mac) · [Bluetooth mode](#try-bluetooth-without-the-mac-app)
 
-Use a Mac with Xcode command line tools, a Gradle-compatible JDK (tested with 27), Android SDK platform 36 and build tools 36.0.0. Set JAVA_HOME and ANDROID_HOME for your installation.
+## Install on Android
+
+1. Open this page on your tablet and tap **Download Slate for Android** above.
+2. Open **Slate-0.1.apk** from your browser's downloads or **My Files → Downloads**.
+3. If Android asks for permission, allow this browser or file manager to install unknown apps, return to the installer and tap **Install**. You can turn that permission off again afterward.
+4. Open **Slate** and turn the tablet to landscape.
+
+**Preview build.** Version 0.1 is debug-signed. The apps build and the local protocol test passes. Physical S Pen behavior, latency, Bluetooth and pressure recognition in drawing apps still need device testing.
+
+## Set up the Mac
+
+If Slate is already in your Mac menu bar, [skip to pairing](#connect-over-wi-fi). Otherwise, build the Wi-Fi companion from source with Xcode Command Line Tools installed. The APK above is ready to use independently of the Android build tools.
 
 ```sh
-./gradlew assembleDebug
+git clone https://github.com/marcoazzurrini/drawing-tablet.git
+cd drawing-tablet
 ./mac/build.sh
 open build/Slate.app
 ```
 
-Install the built APK at `app/build/outputs/apk/debug/app-debug.apk` from your own build on Android 10 or later. Transfer it wirelessly using a trusted file-sharing service or Android wireless debugging. For an already paired wireless debugging device, run `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Both apps are development builds. The Mac app is locally signed and may need permission again after a rebuild.
+The Mac app is locally signed and may need permission again after a rebuild.
 
 ## Connect over Wi-Fi
 
@@ -29,6 +41,16 @@ Treat the key like a password. Anyone with it and network access can control the
 ## Try Bluetooth without the Mac app
 
 Pair the Mac and tablet in system Bluetooth settings, then choose **Bluetooth tablet** in Slate and select the Mac. Android must support the Bluetooth HID Device profile and the Mac must accept the digitizer descriptor. If either step fails, try Wi-Fi. The Bluetooth report includes a barrel button. Wi-Fi currently uses the pen tip only.
+
+## Build Android from source
+
+For development, use a Gradle-compatible JDK (tested with 27), Android SDK platform 36 and build tools 36.0.0. Set JAVA_HOME and ANDROID_HOME for your installation.
+
+```sh
+./gradlew assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. With wireless debugging already paired, run `adb install -r app/build/outputs/apk/debug/app-debug.apk`. A build signed with a different key requires uninstalling the previous app first, which clears saved pairing details.
 
 ## Test
 
